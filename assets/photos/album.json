@@ -1,0 +1,12 @@
+---
+layout: null
+---
+[
+{% assign separator = '' %}
+{% for file in site.static_files %}
+  {% if file.path contains '/assets/photos/' %}
+    {{ separator }}{{ file.path | remove_first: '/assets/photos/' | jsonify }}
+    {% assign separator = ',' %}
+  {% endif %}
+{% endfor %}
+]
