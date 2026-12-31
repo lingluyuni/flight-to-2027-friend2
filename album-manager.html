@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>回忆照片排序 · 2027</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,"Microsoft YaHei",sans-serif;background:#10121b;color:#f4f3ee}*{box-sizing:border-box}body{margin:0}main{max-width:1100px;margin:auto;padding:30px 18px 60px}h1{font-size:clamp(24px,4vw,38px);margin:0 0 10px}p{line-height:1.6;color:#bfc2d0}a{color:#f7cc82}header{display:flex;gap:18px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:20px}.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:18px 0 24px}button,.action,select{font:inherit;border:1px solid #424756;border-radius:10px;background:#252938;color:#f7f7fa;padding:10px 14px;cursor:pointer;text-decoration:none}button.primary{background:#f5cc82;color:#251a06;border-color:#f5cc82;font-weight:700}button:disabled{opacity:.45;cursor:not-allowed}#photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}.photo{background:#1b1e2a;border:1px solid #343849;border-radius:14px;overflow:hidden;cursor:grab}.photo.dragover{outline:3px solid #f5cc82}.preview{position:relative;height:158px;background:#090b10}.preview img{width:100%;height:100%;object-fit:contain}.position{position:absolute;top:8px;left:8px;background:#f5cc82;color:#22180a;border-radius:8px;padding:6px 10px;font-weight:800}.details{padding:12px;display:grid;gap:10px}.filename{font-size:13px;overflow-wrap:anywhere;color:#bfc2d0}.controls{display:flex;gap:8px;align-items:center}.controls select{flex:1;min-width:0;padding:7px}.controls button{padding:7px 10px}.note{font-size:14px;margin-top:10px}.status{color:#f5cc82;font-weight:600}@media(max-width:480px){#photos{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.preview{height:120px}.controls{flex-wrap:wrap}.details{padding:8px}.controls select{min-width:100%}}
+</style>
+</head>
+<body><main>
+<header><div><h1>我的回忆相册</h1><p id="status" role="status" class="status">正在读取照片…</p></div><a href="./">返回烟火网页</a></header>
+<p>拖动照片调整播放顺序，也可以直接选择每张照片的播放位置。序号 1 是第一张。排序后下载 order.json，再上传到 GitHub 照片目录并提交更改，分享网页会自动使用新顺序。</p>
+<div class="toolbar"><button class="primary" id="save" disabled>下载排序文件</button><a class="action" href="https://github.com/lingluyuni/flight-to-2027-friend2/upload/main/assets/photos" target="_blank" rel="noopener">打开 GitHub 上传页</a><button id="reset" disabled>恢复文件名顺序</button></div>
+<div id="photos"></div><p class="note">照片存储在公开仓库中。排序文件只记录文件名，不会复制或删除照片。动画最多播放前 24 张。</p>
+</main>
+<script>
+const grid=document.querySelector('#photos'),status=document.querySelector('#status'),save=document.querySelector('#save'),reset=document.querySelector('#reset');
+let names=[],original=[],dragged=null;
+const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+const validName=n=>typeof n==='string'&&!n.includes('/')&&!n.includes('\\')&&/\.(jpe?g|png|webp|gif|avif)$/i.test(n);
+const getJson=async(name)=>{const response=await fetch('./assets/photos/'+name+'?v='+Date.now(),{cache:'no-store'});if(!response.ok)throw new Error('读取失败');return response.json()};
+function move(from,to){if(from===to||from<0||to<0||to>=names.length)return;const item=names.splice(from,1)[0];names.splice(to,0,item);render()}
+function render(){
+grid.replaceChildren();
+status.textContent='共 '+names.length+' 张照片 · '+(names.length>24?'仅播放前 24 张':'按下方顺序播放');
+save.disabled=reset.disabled=!names.length;
+names.forEach((name,i)=>{
+const card=document.createElement('article');card.className='photo';card.draggable=true;
+card.addEventListener('dragstart',e=>{dragged=name;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',name)});
+card.addEventListener('dragover',e=>{e.preventDefault();card.classList.add('dragover')});
+card.addEventListener('dragleave',()=>card.classList.remove('dragover'));
+card.addEventListener('dragend',()=>{dragged=null;document.querySelectorAll('.dragover').forEach(el=>el.classList.remove('dragover'))});
+card.addEventListener('drop',e=>{e.preventDefault();card.classList.remove('dragover');if(dragged!==null)move(names.indexOf(dragged),i);dragged=null});
+const preview=document.createElement('div');preview.className='preview';
+const img=document.createElement('img');img.src='./assets/photos/'+encodeURIComponent(name);img.loading='lazy';img.alt='照片 '+(i+1);img.draggable=false;
+const badge=document.createElement('span');badge.className='position';badge.textContent=String(i+1).padStart(2,'0');preview.append(img,badge);
+const details=document.createElement('div');details.className='details';const file=document.createElement('div');file.className='filename';file.textContent=name;
+const controls=document.createElement('div');controls.className='controls';
+const select=document.createElement('select');select.setAttribute('aria-label','设置第 '+(i+1)+' 张的位置');names.forEach((_,j)=>{const option=document.createElement('option');option.value=j;option.textContent='第 '+(j+1)+' 张';option.selected=j===i;select.append(option)});select.addEventListener('change',()=>move(i,Number(select.value)));
+const up=document.createElement('button');up.textContent='上移';up.disabled=i===0;up.onclick=()=>move(i,i-1);
+const down=document.createElement('button');down.textContent='下移';down.disabled=i===names.length-1;down.onclick=()=>move(i,i+1);
+controls.append(select,up,down);details.append(file,controls);card.append(preview,details);grid.append(card);
+});
+}
+save.onclick=()=>{const blob=new Blob([JSON.stringify(names,null,2)+'\n'],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='order.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);status.textContent='已生成排序文件，请上传 order.json 到 GitHub 并提交更改。'};
+reset.onclick=()=>{names=[...original];render()};
+(async()=>{try{const [album,order]=await Promise.all([getJson('album.json'),getJson('order.json').catch(()=>[])]);if(!Array.isArray(album))throw new Error('无效相册');original=[...new Set(album.filter(validName))].sort(collator.compare);names=[...new Set([...(Array.isArray(order)?order.filter(n=>original.includes(n)):[]),...original])];render()}catch(err){status.textContent='相册加载失败，请刷新页面或等待 GitHub 部署完成。'}})();
+</script></body></html>
