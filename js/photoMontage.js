@@ -51,6 +51,18 @@ export const MONTAGE_END = 24.29;
 // 25ms visual anticipation so perceptual shutter cut lands dead-on the auditory drum transient!
 const VISUAL_LEAD_SEC = 0.025;
 
+// Keep the original 14-cut arrangement; use every beat for an 18-photo album.
+function montageCutsFor(count) {
+  if (count <= MONTAGE_CUTS.length) return MONTAGE_CUTS;
+  const span = MONTAGE_END - MONTAGE_START;
+  return Array.from({ length: count }, (_, i) => {
+    const t = MONTAGE_START + (count <= 18 ? Math.floor(i * 18 / count) / 18 : i / count) * span;
+    const style = i === count - 1 ? MONTAGE_CUTS[MONTAGE_CUTS.length - 1] : MONTAGE_CUTS[i % (MONTAGE_CUTS.length - 1)];
+    return { ...style, t };
+  });
+}
+
+
 // ============================================================================
 // UNIVERSAL AUTOMATIC FACE-PRESERVING FOCAL DETECTOR (works for ANY user's uploaded photos!)
 // Layer 1: Native browser FaceDetector API (Chrome/Edge desktop & Android, instant, zero CDN).
@@ -277,6 +289,8 @@ export class CinemaPhotoMontage {
     this._buildGen = 0;
     this._buildImageStack();
     this._initEmbers();
+    this._localPhotosChosen = false;
+    this._loadSharedAlbum();
     window.addEventListener('resize', () => {
       this._reapplyAllPositions();
       this._resizeEmbers();
@@ -611,6 +625,7 @@ export class CinemaPhotoMontage {
 
   _buildImageStack() {
     const gen = ++this._buildGen;
+    this.cuts = montageCutsFor(this.urls.length);
     this.stackEl.innerHTML = '';
     if (this.bgStackEl) this.bgStackEl.innerHTML = '';
     this.focalInfo = [];
@@ -651,9 +666,34 @@ export class CinemaPhotoMontage {
     });
   }
 
+  // Read the latest published album and the optional owner-defined order.
+  async _loadSharedAlbum() {
+    try {
+      const stamp = Date.now();
+      const readJson = async (name) => {
+        const response = await fetch('./assets/photos/' + name + '?v=' + stamp, { cache: 'no-store' });
+        if (!response.ok) return [];
+        return response.json();
+      };
+      const [names, order] = await Promise.all([readJson('album.json'), readJson('order.json').catch(() => [])]);
+      if (!Array.isArray(names) || this._localPhotosChosen) return;
+      const images = names.filter((name) => typeof name === 'string' && !name.includes('/') && !name.includes('\\') && /\.(jpe?g|png|webp|gif|avif)$/i.test(name))
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+      const preferred = Array.isArray(order) ? order.filter(name => images.includes(name)) : [];
+      const urls = [...new Set([...preferred, ...images])].slice(0, 24)
+        .map(name => './assets/photos/' + encodeURIComponent(name));
+      if (!urls.length || this._localPhotosChosen) return;
+      this.urls = urls;
+      this._buildImageStack();
+      this.activeCutIdx = -1;
+      this._lastShownIdx = -1;
+    } catch { /* Keep numbered placeholders if the album is unavailable. */ }
+  }
+
   async replaceAllPhotos(files) {
     const list = Array.from(files || []).slice(0, 24);
     if (list.length === 0) return;
+    this._localPhotosChosen = true;
     this.urls.forEach((u) => {
       if (u.startsWith('blob:')) URL.revokeObjectURL(u);
     });
@@ -731,7 +771,7 @@ export class CinemaPhotoMontage {
     }
 
     if (this.counterEl) {
-      this.counterEl.textContent = `${String(cutIdx + 1).padStart(2, '0')} / ${String(MONTAGE_CUTS.length).padStart(2, '0')}`;
+      this.counterEl.textContent = `${String(cutIdx + 1).padStart(2, '0')} / ${String(this.cuts.length).padStart(2, '0')}`;
     }
 
     if (cut.flash) {
@@ -785,8 +825,8 @@ export class CinemaPhotoMontage {
     this._setActive(true);
 
     let found = 0;
-    for (let i = MONTAGE_CUTS.length - 1; i >= 0; i--) {
-      if (t >= MONTAGE_CUTS[i].t) {
+    for (let i = this.cuts.length - 1; i >= 0; i--) {
+      if (t >= this.cuts[i].t) {
         found = i;
         break;
       }
@@ -794,7 +834,7 @@ export class CinemaPhotoMontage {
 
     if (found !== this.activeCutIdx) {
       this.activeCutIdx = found;
-      this._triggerCut(MONTAGE_CUTS[found], found);
+      this._triggerCut(this.cuts[found], found);
     }
   }
 }
